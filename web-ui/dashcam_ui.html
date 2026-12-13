@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32-CAM Smart Dashcam — Local Control &amp; Clips</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #162033;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+      --locked: #f59e0b;
+      --locked-bg: rgba(245, 158, 11, 0.14);
+      --ok: #22c55e;
+      --danger: #ef4444;
+      --border: #334155;
+      --radius: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 16px;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      display: grid;
+      gap: 16px;
+    }
+
+    .parked-banner {
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      padding: 10px 14px;
+      border-radius: var(--radius);
+      font-size: 0.92rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    header {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+
+    .dot.paused {
+      background: var(--locked);
+    }
+
+    .dot.offline {
+      background: var(--danger);
+    }
+
+    .grid-main {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 780px) {
+      .grid-main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .card-header h2 {
+      font-size: 1.02rem;
+      font-weight: 650;
+    }
+
+    .stream-box {
+      position: relative;
+      background: #060b16;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      aspect-ratio: 4 / 3;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .stream-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .stream-placeholder {
+      text-align: center;
+      color: var(--muted);
+      padding: 16px;
+      font-size: 0.9rem;
+    }
+
+    .align-grid {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: none;
+    }
+
+    .align-grid.active {
+      display: block;
+    }
+
+    .align-grid::before,
+    .align-grid::after {
+      content: "";
+      position: absolute;
+      background: rgba(56, 189, 248, 0.45);
+    }
+
+    /* Horizon line */
+    .align-grid::before {
+      left: 0;
+      right: 0;
+      top: 45%;
+      height: 1px;
+    }
+
+    /* Center line */
+    .align-grid::after {
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 1px;
+    }
+
+    .controls-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    button {
+      background: var(--accent);
+      color: #061224;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.88rem;
+      font-weight: 650;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    button:hover {
+      background: var(--accent-hover);
+      color: #ffffff;
+    }
+
+    button.secondary {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    button.secondary:hover {
+      background: #273549;
+    }
+
+    button.warn {
+      background: var(--locked);
+      color: #1a1202;
+    }
+
+    .telemetry-list {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      font-size: 0.86rem;
+    }
+
+    .metric {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+    }
+
+    .metric span {
+      display: block;
+      color: var(--muted);
+      font-size: 0.76rem;
+    }
+
+    .metric strong {
+      font-size: 0.96rem;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+    }
+
+    .tab-btn {
+      padding: 5px 10px;
+      font-size: 0.82rem;
+      border-radius: 7px;
+    }
+
+    .tab-btn.active {
+      background: var(--accent);
+      color: #061224;
+    }
+
+    .clip-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+
+    .clip-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .clip-meta strong {
+      font-size: 0.9rem;
+      display: block;
+    }
+
+    .clip-meta small {
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+
+    .tag-locked {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #fbbf24;
+      background: var(--locked-bg);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      padding: 2px 7px;
+      border-radius: 999px;
+      margin-left: 6px;
+    }
+
+    .download-link {
+      text-decoration: none;
+      background: var(--accent);
+      color: #061224;
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 0.82rem;
+      font-weight: 650;
+    }
+
+    .download-link:hover {
+      background: var(--accent-hover);
+      color: #ffffff;
+    }
+
+    .notice {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .toast {
+      font-size: 0.84rem;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      display: none;
+    }
+
+    .toast.show {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="parked-banner" role="alert">
+      <span><strong>Safety Reminder:</strong> Use this interface only when the vehicle is safely parked.</span>
+      <span id="clockReadout">Device Clock: --:--:--</span>
+    </div>
+
+    <header>
+      <div class="brand">
+        <h1>Smart Dashcam Web UI</h1>
+        <p>ESP32-CAM Local AP Interface (192.168.4.1) &bull; No App Required</p>
+      </div>
+      <div class="status-row">
+        <div class="badge" id="recBadge">
+          <span class="dot" id="recDot"></span>
+          <span id="recText">Recording: Active</span>
+        </div>
+        <button class="secondary" id="btnDemoMode" type="button" title="Toggle sample data when testing offline in a browser">
+          Demo Data: ON
+        </button>
+        <button class="secondary" id="btnSyncClock" type="button">
+          Sync Time
+        </button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast"></div>
+
+    <div class="grid-main">
+      <section class="card">
+        <div class="card-header">
+          <h2>Live Alignment &amp; Preview</h2>
+          <button class="secondary" id="btnGrid" type="button">Toggle Alignment Grid</button>
+        </div>
+
+        <div class="stream-box">
+          <img id="mjpegStream" alt="Live dashcam video feed" style="display:none;" />
+          <div class="stream-placeholder" id="streamPlaceholder">
+            Live stream target: <code>http://192.168.4.1:81/stream</code><br />
+            Turn on <strong>Demo Data: OFF</strong> when connected to the ESP32-CAM AP.
+          </div>
+          <div class="align-grid active" id="alignGrid"></div>
+        </div>
+
+        <div class="controls-bar">
+          <button id="btnToggleStream" type="button">Start Live Stream</button>
+          <button class="warn" id="btnPauseRec" type="button">Pause Recording for Download</button>
+        </div>
+
+        <p class="notice">
+          Tip: Pausing recording while downloading large files helps prevent SD/PSRAM bus slowdowns.
+        </p>
+
+        <div class="telemetry-list">
+          <div class="metric">
+            <span>Resolution &amp; FPS</span>
+            <strong id="metaRes">SVGA (800x600) @ 20 FPS</strong>
+          </div>
+          <div class="metric">
+            <span>SD Free Space</span>
+            <strong id="metaSd">24.8 GB / 32 GB</strong>
+          </div>
+          <div class="metric">
+            <span>Impact Threshold</span>
+            <strong id="metaG">&ge; 1.5 g (30s Lock)</strong>
+          </div>
+          <div class="metric">
+            <span>AP IP Address</span>
+            <strong id="metaIp">192.168.4.1</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Recorded Clips</h2>
+          <div class="tabs">
+            <button class="tab-btn active" id="tabAll" type="button">All</button>
+            <button class="tab-btn secondary" id="tabLocked" type="button">Locked</button>
+            <button class="secondary" id="btnRefresh" type="button">Refresh</button>
+          </div>
+        </div>
+
+        <ul class="clip-list" id="clipList"></ul>
+
+        <p class="notice">
+          Expected ESP32 endpoints: <code>GET /api/status</code>, <code>GET /api/files</code>, <code>POST /api/sync-time</code>, <code>POST /api/recording?state=pause|resume</code>, and <code>GET /download?file=...</code>.
+        </p>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const BASE_URL = window.location.origin.startsWith("http") && !window.location.origin.includes("file://")
+      ? window.location.origin
+      : "http://192.168.4.1";
+    const STREAM_URL = "http://192.168.4.1:81/stream";
+
+    let demoMode = true;
+    let filterLockedOnly = false;
+    let streamActive = false;
+    let recordingPaused = false;
+    let allClips = [];
+
+    const SAMPLE_CLIPS = [
+      { name: "LOCK_20261213_161204_1.7g.avi", sizeMb: 18.4, locked: true, timestamp: "2026-12-13 16:12:04" },
+      { name: "LOCK_20261213_154820_1.6g.avi", sizeMb: 17.9, locked: true, timestamp: "2026-12-13 15:48:20" },
+      { name: "LOOP_20261213_162500.avi", sizeMb: 210.0, locked: false, timestamp: "2026-12-13 16:25:00" },
+      { name: "LOOP_20261213_162000.avi", sizeMb: 210.0, locked: false, timestamp: "2026-12-13 16:20:00" },
+      { name: "LOOP_20261213_161500.avi", sizeMb: 210.0, locked: false, timestamp: "2026-12-13 16:15:00" }
+    ];
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+    }
+
+    function updateClockReadout(isoOrText) {
+      const el = document.getElementById("clockReadout");
+      if (isoOrText) {
+        el.textContent = "Device Clock: " + isoOrText;
+      } else {
+        const now = new Date();
+        el.textContent = "Browser Time: " + now.toLocaleTimeString();
+      }
+    }
+
+    function updateRecordingBadge() {
+      const dot = document.getElementById("recDot");
+      const text = document.getElementById("recText");
+      const btn = document.getElementById("btnPauseRec");
+
+      if (recordingPaused) {
+        dot.className = "dot paused";
+        text.textContent = "Recording: Paused";
+        btn.textContent = "Resume Recording";
+      } else {
+        dot.className = "dot";
+        text.textContent = "Recording: Active";
+        btn.textContent = "Pause Recording for Download";
+      }
+    }
+
+    function renderClips() {
+      const list = document.getElementById("clipList");
+      const items = filterLockedOnly ? allClips.filter(c => c.locked) : allClips;
+
+      if (!items.length) {
+        list.innerHTML = '<li class="clip-item"><span class="notice">No clips found for this filter.</span></li>';
+        return;
+      }
+
+      list.innerHTML = items.map(clip => {
+        const lockBadge = clip.locked ? '<span class="tag-locked">LOCKED</span>' : "";
+        const href = `${BASE_URL}/download?file=${encodeURIComponent(clip.name)}`;
+        return `
+          <li class="clip-item">
+            <div class="clip-meta">
+              <strong>${clip.name}${lockBadge}</strong>
+              <small>${clip.timestamp} &bull; ${clip.sizeMb} MB</small>
+            </div>
+            <a class="download-link" href="${href}" download="${clip.name}">Download</a>
+          </li>
+        `;
+      }).join("");
+    }
+
+    async function loadStatusAndFiles() {
+      if (demoMode) {
+        allClips = [...SAMPLE_CLIPS];
+        document.getElementById("metaSd").textContent = "24.8 GB / 32 GB";
+        renderClips();
+        return;
+      }
+
+      try {
+        const [statusRes, filesRes] = await Promise.all([
+          fetch(`${BASE_URL}/api/status`),
+          fetch(`${BASE_URL}/api/files`)
+        ]);
+
+        if (statusRes.ok) {
+          const st = await statusRes.json();
+          if (st.sdFreeGb !== undefined && st.sdTotalGb !== undefined) {
+            document.getElementById("metaSd").textContent = `${st.sdFreeGb} GB / ${st.sdTotalGb} GB`;
+          }
+          if (st.clock) updateClockReadout(st.clock);
+          recordingPaused = Boolean(st.paused);
+          updateRecordingBadge();
+        }
+
+        if (filesRes.ok) {
+          const data = await filesRes.json();
+          allClips = Array.isArray(data.files) ? data.files : [];
+          renderClips();
+        }
+      } catch (err) {
+        showToast("Could not reach ESP32-CAM API. Check Wi-Fi connection or enable Demo Data.");
+      }
+    }
+
+    async function syncClockWithDevice() {
+      const nowEpochSec = Math.floor(Date.now() / 1000);
+      const localStr = new Date().toLocaleTimeString();
+      updateClockReadout(localStr + " (Synced)");
+
+      if (demoMode) {
+        showToast(`Clock synced with browser timestamp (${nowEpochSec}s epoch).`);
+        return;
+      }
+
+      try {
+        const res = await fetch(`${BASE_URL}/api/sync-time?epoch=${nowEpochSec}`, { method: "POST" });
+        if (res.ok) {
+          showToast("Dashcam clock synchronized.");
+        } else {
+          showToast("Device returned an error during time sync.");
+        }
+      } catch (e) {
+        showToast("Time sync request failed.");
+      }
+    }
+
+    async function togglePauseRecording() {
+      const nextPaused = !recordingPaused;
+      const stateParam = nextPaused ? "pause" : "resume";
+
+      if (demoMode) {
+        recordingPaused = nextPaused;
+        updateRecordingBadge();
+        showToast(nextPaused ? "Recording paused (demo)." : "Recording resumed (demo).");
+        return;
+      }
+
+      try {
+        const res = await fetch(`${BASE_URL}/api/recording?state=${stateParam}`, { method: "POST" });
+        if (res.ok) {
+          recordingPaused = nextPaused;
+          updateRecordingBadge();
+          showToast(nextPaused ? "Recording paused for smoother transfer." : "Recording resumed.");
+        }
+      } catch (e) {
+        showToast("Failed to change recording state.");
+      }
+    }
+
+    function toggleStream() {
+      const img = document.getElementById("mjpegStream");
+      const ph = document.getElementById("streamPlaceholder");
+      const btn = document.getElementById("btnToggleStream");
+
+      streamActive = !streamActive;
+      if (streamActive) {
+        if (demoMode) {
+          ph.innerHTML = "<strong>Demo Preview Mode</strong><br/>In live mode, this loads <code>http://192.168.4.1:81/stream</code>.";
+          ph.style.display = "block";
+          img.style.display = "none";
+        } else {
+          img.src = `${STREAM_URL}?t=${Date.now()}`;
+          img.style.display = "block";
+          ph.style.display = "none";
+        }
+        btn.textContent = "Stop Live Stream";
+      } else {
+        img.removeAttribute("src");
+        img.style.display = "none";
+        ph.style.display = "block";
+        btn.textContent = "Start Live Stream";
+      }
+    }
+
+    document.getElementById("btnGrid").addEventListener("click", () => {
+      document.getElementById("alignGrid").classList.toggle("active");
+    });
+
+    document.getElementById("btnToggleStream").addEventListener("click", toggleStream);
+    document.getElementById("btnPauseRec").addEventListener("click", togglePauseRecording);
+    document.getElementById("btnSyncClock").addEventListener("click", syncClockWithDevice);
+    document.getElementById("btnRefresh").addEventListener("click", loadStatusAndFiles);
+
+    document.getElementById("btnDemoMode").addEventListener("click", (e) => {
+      demoMode = !demoMode;
+      e.target.textContent = `Demo Data: ${demoMode ? "ON" : "OFF"}`;
+      showToast(demoMode ? "Showing sample dashcam data." : "Switched to live ESP32-CAM endpoints.");
+      loadStatusAndFiles();
+    });
+
+    document.getElementById("tabAll").addEventListener("click", () => {
+      filterLockedOnly = false;
+      document.getElementById("tabAll").className = "tab-btn active";
+      document.getElementById("tabLocked").className = "tab-btn secondary";
+      renderClips();
+    });
+
+    document.getElementById("tabLocked").addEventListener("click", () => {
+      filterLockedOnly = true;
+      document.getElementById("tabLocked").className = "tab-btn active";
+      document.getElementById("tabAll").className = "tab-btn secondary";
+      renderClips();
+    });
+
+    setInterval(() => {
+      if (demoMode) updateClockReadout();
+    }, 1000);
+
+    updateClockReadout();
+    updateRecordingBadge();
+    loadStatusAndFiles();
+  </script>
+</body>
+</html>
